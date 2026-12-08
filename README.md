@@ -5,7 +5,10 @@
 - SIDROT Paul
 
 ## Prerequisites
-*To be completed (Onyxia services, Python, PySpark, Trino, Polaris, Apache Hop).*
+- An Onyxia account with the services VSCode-PySpark, Polaris (Iceberg REST catalog) and Trino;
+- Python 3 with a virtual environment `.venv` containing PySpark 4.1.1, `trino` and `duckdb`;
+- AWS CLI (preconfigured on Onyxia) to access S3;
+- Apache Hop for orchestration.
 
 ## Dataset
 - **Name:** Traffic incident history (`historique_incidents.csv`)
