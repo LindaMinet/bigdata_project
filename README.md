@@ -1,2 +1,24 @@
-# bigdata_project
-End-to-end big data pipeline on Onyxia: raw data on S3, processing, final dataset and verification — ECE Big Data final project.
+# Big Data project – Disruptions on our daily commute
+
+## Authors
+- MINET Linda
+- SIDROT Paul
+
+## Prerequisites
+*To be completed (Onyxia services, Python, PySpark, Trino, Polaris, Apache Hop).*
+
+## Dataset
+- **Name:** Traffic incident history (`historique_incidents.csv`)
+- **URL:** https://ratpstatus.fr/export/ (history built from Île-de-France Mobilités open data, PRIM)
+- **License:** Open Database License (ODbL)
+- **Download date:** 2026-12-08
+- **Size:** full export 80 MB (135,799 rows, all lines in Île-de-France). Raw data used in this project: an extract of 3.67 MB (6,859 rows) keeping only RER A, RER B and Metro 6 from 2025-12-01 to 2026-11-30.
+
+## Problem statement
+Over one year, what share of our school mornings was affected by a disruption on our commute, and how much time did we lose in total? Linda travels from Houilles (RER A, then Metro 6 from Charles de Gaulle-Étoile) and Paul from Sceaux (RER B, then Metro 6 from Denfert-Rochereau), both to Bir-Hakeim.
+
+## S3 paths
+*To be completed.*
+
+## Reproduction
+*To be completed.*
