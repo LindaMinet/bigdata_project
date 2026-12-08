@@ -18,7 +18,9 @@
 Over one year, what share of our school mornings was affected by a disruption on our commute, and how much time did we lose in total? Linda travels from Houilles (RER A, then Metro 6 from Charles de Gaulle-Étoile) and Paul from Sceaux (RER B, then Metro 6 from Denfert-Rochereau), both to Bir-Hakeim.
 
 ## S3 paths
-*To be completed.*
+- **Bucket:** `user-l-minet-ece`
+- **Raw data (bronze):** `s3://user-l-minet-ece/bigdata_project/raw/`
+- **Processed data (silver, gold):** *to be completed*
 
 ## Reproduction
 *To be completed.*
