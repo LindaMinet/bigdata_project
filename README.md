@@ -20,7 +20,8 @@ Over one year, what share of our school mornings was affected by a disruption on
 ## S3 paths
 - **Bucket:** `user-l-minet-ece`
 - **Raw data (bronze):** `s3://user-l-minet-ece/bigdata_project/raw/`
-- **Processed data (silver, gold):** *to be completed*
+- **Processed data (silver):** Iceberg table `polaris.silver.commute_events` (Polaris catalog `user-l-minet-ece`), files in `s3://user-l-minet-ece/warehouse/silver/commute_events/`
+- **Processed data (gold):** *to be completed*
 
 ## Reproduction
 *To be completed.*
