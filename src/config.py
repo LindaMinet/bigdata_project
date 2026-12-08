@@ -42,12 +42,19 @@ TRIPS = {
         {
             "segment": "RER B Sceaux - Denfert",
             "line": "Ligne B",
-            "stations": [],  # TODO Paul
+            "stations": [
+                "sceaux", "bourg la reine", "bagneux", "arcueil cachan",
+                "laplace", "gentilly", "cite universitaire", "denfert rochereau",
+            ],
         },
         {
             "segment": "M6 Denfert - Bir-Hakeim",
             "line": "Métro 6",
-            "stations": [],  # TODO Paul
+            "stations": [
+                "denfert rochereau", "raspail", "edgar quinet", "montparnasse bienvenue",
+                "pasteur", "sevres lecourbe", "cambronne", "la motte picquet grenelle",
+                "dupleix", "bir hakeim",
+            ],
         },
     ],
 }
