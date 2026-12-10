@@ -169,6 +169,9 @@ def compare(rows):
 
 def write_review_sample(con):
     """50 retained (trip, segment, event) rows drawn with a fixed seed, for manual review."""
+    if SAMPLE_FILE.exists():
+        print(f"\n{SAMPLE_FILE} already exists (manual review): not overwritten")
+        return
     rows = con.execute("""
         SELECT trip, segment, service_date, line, status_code, title, message
         FROM affecting
