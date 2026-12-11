@@ -12,7 +12,7 @@
   <parameters>
     <parameter>
       <name>PROJECT_DIR</name>
-      <default_value>${PROJECT_HOME}/..</default_value>
+      <default_value>${PROJECT_HOME}/../..</default_value>
       <description>Root of the bigdata_project clone (contains src/ and .venv/)</description>
     </parameter>
     <parameter>

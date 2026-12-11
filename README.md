@@ -4,7 +4,7 @@
 MINET Linda, SIDROT Paul (ECE ING4 Data & AI, Group 1)
 
 ## Prerequisites
-Onyxia account with VSCode-PySpark, Polaris (Iceberg REST catalog) and Trino deployed from `k8s/` (see `k8s/README.md`); Python 3 with a `.venv` containing PySpark 4.1.1, `trino` and `duckdb`; AWS CLI (preconfigured on Onyxia); Apache Hop 2.20 for orchestration (optional, see `hop/README.md`).
+Onyxia account with VSCode-PySpark, Polaris (Iceberg REST catalog) and Trino deployed from `k8s/` (see `k8s/README.md`); Python 3 with a `.venv` containing PySpark 4.1.1, `trino` and `duckdb`; AWS CLI (preconfigured on Onyxia); Apache Hop 2.20 for orchestration (optional, see `src/hop/README.md`).
 
 ## Dataset
 - **Name:** Traffic incident history (`historique_incidents.csv`), RATPstatus.fr, built from Île-de-France Mobilités open data (PRIM)
@@ -32,6 +32,6 @@ env -u SPARK_HOME -u PYTHONPATH .venv/bin/python src/02_silver.py  # silver (PyS
 .venv/bin/python src/03_gold.py                                    # gold (Trino)
 .venv/bin/python src/04_verify_duckdb.py                           # independent check (DuckDB)
 ```
-The same steps run in order with the Hop workflow `hop/commute_pipeline.hwf` (`hop/README.md`). Every step can be rerun: silver and gold tables are created or replaced.
+The same steps run in order with the Hop workflow `src/hop/commute_pipeline.hwf` (`src/hop/README.md`). Every step can be rerun: silver and gold tables are created or replaced.
 
 **Restart:** if step 02 or 03 fails with a 403 error or "Failed to load table", the temporary S3 keys used by Polaris have expired. Export fresh Onyxia S3 keys, renew the `polaris-s3` secret and restart Polaris and Trino with the commands in `k8s/README.md` (`kubectl patch secret`, then `kubectl scale ... --replicas=0` and `--replicas=1`), re-export `POLARIS_CREDENTIAL` and rerun from the failed step.
