@@ -11,7 +11,7 @@ import trino
 import config
 
 TRINO_HOST = os.environ.get("TRINO_HOST", "trino")
-TRINO_PORT = int(os.environ.get("TRINO_PORT", "8080"))
+TRINO_PORT = int(os.environ.get("TRINO_PORT", "8080").rsplit(":", 1)[-1])
 TRINO_USER = os.environ.get("TRINO_USER", "l-minet-ece")
 
 
