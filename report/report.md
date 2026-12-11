@@ -11,25 +11,21 @@ Repository: <https://github.com/LindaMinet/bigdata_project>
 
 ## 1. Question and dataset
 
-Both of our commutes end on Metro 6 at Bir-Hakeim after a first leg on the RER. Linda comes from Houilles on RER A and changes at Charles de Gaulle-Étoile. Paul comes from Sceaux on RER B and changes at Denfert-Rochereau. Our question is: over one year, from 1 December 2025 to 30 November 2026, what share of our school mornings had an incident in progress on our route, and for how long in total was our commute window disrupted? A school morning is any weekday (Monday to Friday, 261 days), and the commute window runs from 07:30 to 08:30, Paris time.
+Both of our commutes end on Metro 6 at Bir-Hakeim after a first leg on the RER. Linda comes from Houilles on RER A and changes at Charles de Gaulle-Étoile. Paul comes from Sceaux on RER B and changes at Denfert-Rochereau. Our question is: over one year, from 1 December 2025 to 30 November 2026, what share of our school mornings had an incident in progress on our route, and for how long in total was our commute window disrupted? A school morning is any weekday (261 days), and the window runs from 07:30 to 08:30, Paris time. We chose this question because it concerns our own daily life and because the answer can be checked against what is announced to passengers.
 
-The data is the incident history published by RATPstatus.fr (`historique_incidents.csv`, <https://ratpstatus.fr/export/>). It is built from the Île-de-France Mobilités open data (PRIM) and released under the Open Database License. We downloaded it on 8 December 2026: 80 MB and 135,799 rows covering all lines. Each row is one event of an incident, with its line, service day, start and end times, a status (`pb` disruption, `bq` interruption, `tx` planned works, `ok` resolved), and the title and message shown to passengers. Our raw extract (`src/00_extract.py`) keeps RER A, RER B and Metro 6 over the twelve months: 6,859 rows and 3.68 MB, stored on S3 as the bronze layer (Figure 1).
+The data is the incident history published by RATPstatus.fr (`historique_incidents.csv`, <https://ratpstatus.fr/export/>), built from the Île-de-France Mobilités open data (PRIM) and released under the Open Database License. We downloaded it on 8 December 2026: 80 MB, 135,799 rows and 20 columns separated by `;`, covering all lines. Each row is one event of an incident: line, service day, incident id and event index, start and end times, status (`pb` disruption, `bq` interruption, `tx` planned works, `ok` resolved), cause, and the title and message shown to passengers. Our raw extract (`src/00_extract.py`) keeps RER A, RER B and Metro 6 over the twelve months: **6,859 rows and 3.68 MB**, within the 1–5 MB limit (`evidence/01_extraction.png`, `evidence/02_s3_raw.png`).
 
-Two definitions shape the answer. An incident concerns a segment of a trip when it is on the segment's line and its text names one of the segment's stations or states that the whole line is affected (`src/config.py`). The *hours disrupted* count the minutes of the window during which such an incident was in progress. They measure our exposure to disruption, not the delay we actually suffered.
+An incident concerns a segment of a trip when it is on the segment's line and its text names one of the segment's stations, or states that the whole line is affected (`src/config.py`). The *hours disrupted* count the minutes of the window during which such an incident was in progress: they measure our exposure to disruption, not the delay we actually suffered.
 
-![Raw extract on Onyxia (8 December 2026, 15:28): `00_extract.py` keeps 6,859 rows (3.68 MB) of the full export.](../evidence/01_extraction.png){width=85%}
+## 2. Processing workflow and technical choices
 
-## 2. Pipeline architecture
+The pipeline follows the medallion architecture seen in class and runs in our Onyxia namespace `user-l-minet-ece` (Figure 1).
 
-The pipeline follows the medallion architecture seen in class and runs entirely in our Onyxia namespace. S3 stores the files, PySpark cleans the data, the tables are Iceberg tables registered in the Polaris REST catalog, and Trino computes the final answer in SQL (Figure 2).
+![Processing workflow: one script per layer in `src/`; Polaris catalogs the Iceberg tables; DuckDB recomputes the result from the public source; Apache Hop runs steps 00 to 04.](figures/architecture.png){width=90%}
 
-![Pipeline architecture: one script per layer in `src/`, Polaris catalogs the Iceberg tables, DuckDB recomputes the result from the public source.](figures/architecture.png){width=90%}
-
-The bronze layer is the raw extract described in section 1. `00_extract.py` filters the full export, and `01_upload_raw.sh` copies the file unchanged to `s3://user-l-minet-ece/bigdata_project/raw/`.
-
-The silver layer is built by `02_silver.py` with PySpark 4.1.1. It reads the CSV from S3, renames the columns in English, turns dates and times into real timestamps and translates the status codes. It also adds a normalised copy of the message (lower case, no accents) that is later used to look for station names, and removes duplicates on the service day, incident id and event index. Doubtful rows are flagged rather than deleted: 84 events have no cause, 1 ends before it starts, 23 last zero minutes and 638 are planned works. The result is the Iceberg table `silver.commute_events`, with 6,859 rows.
-
-The gold layer is computed by `03_gold.py`, which sends SQL to Trino. Trino reads the silver table through the same Polaris catalog, and the stations of each segment and the time window come from `src/config.py`, so a trip can be changed without touching the SQL. For each segment and each weekday, the script counts the distinct minutes of the 07:30–08:30 window covered by at least one incident, so that two overlapping incidents on the same segment are not counted twice:
+- **Bronze.** `01_upload_raw.sh` copies the extract unchanged to `s3://user-l-minet-ece/bigdata_project/raw/`.
+- **Silver.** `02_silver.py` (PySpark 4.1.1) reads the CSV from S3 and writes the Iceberg table `silver.commute_events` (6,859 rows), registered in the Polaris REST catalog. Its schema is: `service_date`, `network`, `line`, `incident_id`, `event_index`, `event_id`, `event_start`, `event_end`, `status_code`, `status`, `cause`, `title`, `message`, `source_duration_min`, `duration_min`, a normalised text `text_norm` (lower case, no accents) and the flags `is_planned_works` and `is_valid_period` (`evidence/03_silver.png`).
+- **Gold.** `03_gold.py` sends SQL to Trino, which reads the silver table through the same catalog and writes `gold.commute_daily` (one row per trip, segment and weekday) and `gold.commute_summary`, with `CREATE OR REPLACE TABLE` so the step can be re-run (`evidence/04_gold.png`). Disrupted time is the number of *distinct* minutes of the window covered by at least one incident, so overlapping incidents on a segment are not counted twice:
 
 ```sql
 SELECT a.trip, a.segment, a.service_date, count(DISTINCT w.m) AS minutes_disrupted
@@ -39,13 +35,21 @@ WHERE a.event_start < date_add('minute', w.m + 1, a.w_start)
 GROUP BY 1, 2, 3
 ```
 
-It writes two Iceberg tables, `gold.commute_daily` (one row per trip, segment and weekday) and `gold.commute_summary` (the answer to our question), with `CREATE OR REPLACE TABLE` so that the step can be run again.
+- **Orchestration and deployment.** The Hop workflow `hop/commute_pipeline.hwf` runs steps 00 to 04 and stops at the first failure (`evidence/06_hop_workflow.png`). Polaris (with PostgreSQL) and Trino are deployed from the Helm charts in `k8s/`, which only reference Kubernetes secrets (`evidence/07_k8s_services.png`). The processed files are stored under `s3://user-l-minet-ece/warehouse/` (`evidence/08_s3_processed.png`).
 
-Around these three layers, the Apache Hop workflow `hop/commute_pipeline.hwf` runs the scripts 00 to 04 in order and stops at the first step that fails. Polaris, with its PostgreSQL database, and Trino are deployed from the Helm charts in `k8s/`. These charts only refer to Kubernetes secrets by name, so no password or key is stored in the repository.
+**Alternatives considered.** *DuckDB alone* was the simplest option: on Paul's Onyxia, `04_verify_duckdb.py` reads the full 80 MB export and recomputes the six results in **1.9 s** (1.1 s with the file in cache, `evidence/09_duckdb_measurements.jpg`). By comparison, the gold step alone takes **26.3 s** in Trino, and **20.6 s** on a second run (`evidence/10_trino_timing.png`), because it reads and writes Iceberg tables on S3 through Polaris. This difference is the price of the distributed stack on such a small dataset. We still kept DuckDB as the independent check rather than the main engine, because a single local process keeps no shared, versioned tables on S3 and does not show the distributed stack of the course. *Plain Parquet files on S3* instead of Iceberg were rejected: Trino would then need another metastore to find the tables, and rewriting the gold step would not be atomic. *Spark SQL for the gold layer* was possible, but every run would start a new Spark job on a pod that is already short of memory, while Trino queries the catalog directly. For matching incidents to our segments, we preferred a station keyword list to a manual or geographic classification, and measured its precision at **94 %** on 50 random events (section 5).
 
-## 3. Results
+## 3. Data quality
 
-Table 1 is the content of `gold.commute_summary` (`evidence/04_gold.png`). The share is computed over the 261 weekdays of the year.
+The silver step keeps every row and adds flags, so that each choice stays visible (examples queried with DuckDB, `evidence/09_duckdb_measurements.jpg`):
+
+- **Missing cause, 84 rows**, replaced by `Unknown` and kept. Example: 3 December 2025, RER A, 17:22–18:07, "Joinville-le-Pont - Poissy : suppression".
+- **End before start, 1 row**, flagged `is_valid_period = false` and excluded from the gold layer. It is an advance notice: 16 October 2026, RER A, start 19:00, end 18:14, "Charles de Gaulle Étoile non desservie le 17 octobre".
+- **Zero-length events, 23 rows**, kept: they can mark a morning as affected but add no disrupted minutes.
+- **Planned works, 638 rows** (status `tx`), excluded from the answer, like the resolved events (`ok`).
+- **Multi-day incidents** appear once per service day, and the key (service day, incident id, event index) is unique: deduplication removed no row.
+
+## 4. Results
 
 | Trip | Segment | Mornings affected | Share | Hours disrupted |
 |---|---|---:|---:|---:|
@@ -58,29 +62,23 @@ Table 1 is the content of `gold.commute_summary` (`evidence/04_gold.png`). The s
 
 Table: Share of weekday mornings with an incident in progress between 07:30 and 08:30, and hours of the window disrupted (1 December 2025 – 30 November 2026).
 
-Almost one school morning in two (43.7 %) had an incident on Linda's route, against a little more than one in four (28.0 %) for Paul. In both cases the RER leg is the main cause: it accounts for about 80 % of the disrupted hours (64.6 of 79.6 for Linda, 36.0 of 44.9 for Paul). The two Metro 6 segments are much closer to each other (14.2 % and 11.5 %), so the gap between our commutes comes mostly from RER A compared with RER B.
+To answer our question: an incident was in progress during the 07:30–08:30 window on **43.7 % of Linda's school mornings** (114 of 261) and on **28.0 % of Paul's** (73 of 261). In total, the window was disrupted for **79.6 hours** on Linda's route and **44.9 hours** on Paul's. For both of us, about 80 % of this time comes from the RER leg (64.6 of 79.6 hours on RER A, 36.0 of 44.9 on RER B), while the Metro 6 segment is affected on fewer mornings (14.2 % and 11.5 %).
 
-## 4. Verification and limits
+## 5. Verification and limitations
 
-To check the result independently, `src/04_verify_duckdb.py` recomputes it with DuckDB directly from the public export, without the silver table or the Spark and Trino code. It applies the same rules written in plain SQL: 6,859 events in scope and 6,089 disruptions kept. The six rows are identical to the gold table (`evidence/05_verification.png`).
+`src/04_verify_duckdb.py` recomputes the result with DuckDB directly from the public export, without the silver table or the Spark and Trino code: 6,859 events in scope, 6,089 disruptions kept, and six rows identical to the gold table (`evidence/05_verification.png`). We also read 50 of the 425 retained events drawn at random: 47 really concern their segment, a precision of 94 % (`evidence/review_summary.md`). The three errors are a station quoted only as the train's direction, a station at the edge of a disrupted section outside our segment, and a closure announced the day before.
 
-We also checked the station matching by hand. We drew 50 of the 425 retained events at random and read each message: 47 really concern the segment they were assigned to, a precision of 94 % (`evidence/review_summary.md`). The three errors are a station quoted only as the direction of the train, a station at the edge of a disrupted section lying outside our segment, and a closure announced the day before.
+The figures measure exposure, not delay. 202 of the 425 retained events match only through a phrase such as "sur l'ensemble de la ligne", so some effects are probably overestimated. The 261 weekdays include public and school holidays, and the *Whole trip* hours add up both segments, so a minute disrupted on both legs counts twice.
 
-The figures have four main limits:
+## 6. With a dataset 100 times larger
 
-- **Exposure, not delay.** The hours disrupted say when an incident was in progress, not how late we actually were.
-- **Whole-line wording.** 202 of the 425 retained events match only through a phrase such as "sur l'ensemble de la ligne". Some of them concern another branch, so their effect on our segment is probably smaller than counted.
-- **Calendar.** The 261 weekdays include public holidays and school holidays, when we did not travel.
-- **Double counting.** The *Whole trip* hours add up the two segments, so a minute disrupted on both legs is counted twice.
+The answer itself is a ratio over days, so more data (more years or more lines) would make it more robust without changing its meaning, but each layer would have to change. A 100 times larger extract (about 370 MB, 690,000 rows) would still fit on S3, but the full export (8 GB) would have to be filtered with Spark instead of the local Python script. Spark in `local[1]` with a 512 MB driver would no longer be enough: the silver job would need executors on the cluster (Spark on Kubernetes), more shuffle partitions and a namespace quota above our 4 GiB, and the Iceberg tables should be partitioned by month and line. The minute grid of the gold step creates up to 60 rows per event, so up to about 40 million rows, which Trino can handle only with workers (we run the coordinator alone, limited to 400 MB per query). DuckDB would remain a good check on one node after converting the CSV to Parquet.
 
-## 5. Technical problems and solutions
+## 7. Technical problems and solutions
 
-The first problem was a version conflict. The Onyxia service comes with Spark 4.3, but the Iceberg runtime we needed targets Spark 4.1. We installed PySpark 4.1.1 in a virtual environment of the project and ran the silver script with `env -u SPARK_HOME -u PYTHONPATH`, so that the service's own Spark is ignored.
-
-The second problem was memory. Our VS Code pod is limited to 2 GiB and already uses about 1.2 GiB at rest, so it restarted several times during the silver job. We ran Spark on a single core with a 512 MB driver, two shuffle partitions and the Spark UI disabled, and we cached the silver DataFrame before using it twice.
-
-The third problem appeared when Spark tried to commit the Iceberg table: Polaris answered with an HTTP 403 error. Polaris was still using the temporary S3 keys stored ten days earlier in the `polaris-s3` secret, and these keys had expired. We renewed the secret with `kubectl patch`, then restarted Polaris and Trino by scaling them to 0 and back to 1, because `kubectl rollout restart` was refused by the namespace quota. Since Onyxia keys are always temporary, this procedure is written in the README.
-
-The fourth problem came when we ran the gold step a second time. Trino could not drop the existing tables, because Polaris refuses the deletion of the data files that Trino asks for. We replaced `DROP TABLE` with `CREATE OR REPLACE TABLE`: Iceberg simply writes a new version of the same table, and the step can now be run as often as needed.
-
-Finally, `helm get values` returned nothing when we exported the configuration of Polaris and Trino, because both had been installed from our own small Helm charts during the labs. We copied these charts into `k8s/` and replaced the example password they contained with a placeholder. Throughout the project, secrets were never committed: the Polaris credential is read from a Kubernetes secret into an environment variable at run time.
+- **Spark version.** The Onyxia service ships Spark 4.3, while the Iceberg runtime targets Spark 4.1: we installed PySpark 4.1.1 in a project `.venv` and ran it with `env -u SPARK_HOME -u PYTHONPATH`.
+- **Memory.** The 2 GiB pod restarted during the silver job: we used `local[1]`, a 512 MB driver, two shuffle partitions, no Spark UI, and cached the DataFrame.
+- **Expired S3 keys.** Polaris answered 403 because the temporary keys stored in the `polaris-s3` secret had expired: we renewed it with `kubectl patch` and restarted Polaris and Trino with `kubectl scale` (0 then 1), since `rollout restart` was blocked by the quota. This restart procedure is in the README.
+- **`DROP TABLE` refused** by Polaris on a second run: replaced with `CREATE OR REPLACE TABLE`, which writes a new Iceberg snapshot.
+- **Port variable.** Kubernetes injects `TRINO_PORT=tcp://<ip>:8080` in every pod of the namespace, which made `03_gold.py` fail in a fresh terminal; the script now keeps only the port number.
+- **Configuration export.** `helm get values` returned nothing, because Polaris and Trino came from our own wrapper charts: we copied these charts into `k8s/`. No secret was ever committed.
